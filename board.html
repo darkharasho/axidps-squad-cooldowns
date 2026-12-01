@@ -78,7 +78,10 @@
     render();
   }
 
-  document.getElementById("out").addEventListener("click", e => {
+  // On mousedown, not click: countdowns redraw the board every second, and a redraw between
+  // press and release would lose a click.
+  document.getElementById("out").addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
     const r = e.target.closest(".r");
     if (!r) return;
     const l = r.dataset.label;

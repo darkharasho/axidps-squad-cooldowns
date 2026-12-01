@@ -58,12 +58,17 @@
     render();
   }
 
+  // The /v2/skills entry, null when the API doesn't list the id, or undefined when it couldn't be
+  // reached (not cached, so a later add tries again). Gives up after 8 s.
   function lookup(id) {
     if (!lookups.has(id)) {
-      lookups.set(id, fetch(`https://api.guildwars2.com/v2/skills?ids=${id}`)
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+      lookups.set(id, fetch(`https://api.guildwars2.com/v2/skills?ids=${id}`, ctrl ? {signal: ctrl.signal} : undefined)
         .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
         .then(list => (Array.isArray(list) && list.find(s => s && s.id === id)) || null)
-        .catch(() => { lookups.delete(id); return null; }));
+        .catch(() => { lookups.delete(id); return undefined; })
+        .finally(() => { if (timer !== null) clearTimeout(timer); }));
     }
     return lookups.get(id);
   }
@@ -73,7 +78,8 @@
     busy = true;
     try {
       const a = await lookup(s.id);
-      if (!a) axidps.toast && axidps.toast("Couldn't reach the GW2 API; set the recharge with +", "bad");
+      if (a === undefined && axidps.toast) axidps.toast("Couldn't reach the GW2 API; set the recharge with +", "bad");
+      else if (!a && axidps.toast) axidps.toast("The GW2 API doesn't list this skill; set the recharge with +", "bad");
       const skill = {ids: [s.id], name: (a && typeof a.name === "string" && a.name) || s.name || `Skill ${s.id}`,
         prof: (a && Array.isArray(a.professions) && a.professions[0]) || "", recharge_ms: a ? R.rechargeFrom(a) : 0};
       change(R.addSkill(rows, i, skill));
@@ -137,7 +143,10 @@
     out.innerHTML = html;
   }
 
-  document.getElementById("out").addEventListener("click", e => {
+  // On mousedown, not click: the page redraws while you fight, and a redraw between press and
+  // release would lose a click.
+  document.getElementById("out").addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
     const b = e.target.closest("button");
     if (!b || b.disabled || !rows) return;
     const a = b.dataset.a, i = Number(b.dataset.i), j = Number(b.dataset.j), v = b.dataset.v;
@@ -183,8 +192,8 @@
   axidps.on("combat", b => {
     seen.push(b);
     if (addFor === null || tab !== "seen" || busy) return;
-    // Drawn again only when the list shows differently, so the buttons hold still.
-    const key = JSON.stringify(seen.list(rows).slice(0, 30));
+    // Drawn again only when a skill joins the list or the order changes, not for each new count.
+    const key = seen.list(rows).slice(0, 30).map(x => x.id + ":" + x.name).join(",");
     if (key !== seenKey) { seenKey = key; render(); }
   });
   axidps.ready(info => { me = info && info.plugin; });
