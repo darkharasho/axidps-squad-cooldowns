@@ -1,0 +1,120 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="/_sdk/axidps.js"></script>
+<script src="skills.js"></script>
+<script src="rows.js"></script>
+<script src="board.js"></script>
+<style>
+  body { padding: 4px 6px 6px; width: 270px; box-sizing: border-box; }
+  .r { display: grid; grid-template-columns: 1fr auto 52px 70px; gap: 6px; align-items: center;
+    height: calc(var(--rh) - 2px); padding: 0 2px; cursor: pointer; border-radius: var(--rs); }
+  .r:hover { background: var(--raise); }
+  .r .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .r .c, .r .x { font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
+  .r .x { text-align: right; }
+  .r.all .l, .r.all .c { color: var(--title); }
+  .r.none { opacity: .55; }
+  .dots { display: flex; gap: 3px; flex-wrap: wrap; max-width: 90px; }
+  .d { width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; border: 1.5px solid var(--accent); }
+  .d.ready { background: var(--accent); }
+  .d.away, .d.down { border-color: var(--line-hi); opacity: .7; }
+  .hs { margin: 0 0 4px 10px; border-left: var(--bw) solid var(--line); padding-left: 6px; }
+  .h { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: center; height: calc(var(--rh) - 6px); }
+  .h img { width: 16px; height: 16px; object-fit: contain; }
+  .h .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h.me .n { color: var(--title); font-weight: 600; }
+  .h .s { font-variant-numeric: tabular-nums; color: var(--dim); }
+  .h.ready .s { color: var(--accent); }
+  .h.away, .h.down { opacity: .5; }
+  .empty { color: var(--dim); padding: 4px 2px; }
+</style>
+<div id="out"><p class="empty">No squad cooldowns seen yet</p></div>
+<script>
+  "use strict";
+  const R = window.sqcdRows;
+  const B = window.sqcdBoard.create();
+  const esc = s => axidps.esc(String(s ?? ""));
+  const open = new Set();          // row labels folded open
+  let settings = {}, game = null, me = null, haveRows = false, gotChannelRows = false, loggedFrom = false;
+
+  const modeOk = () => settings["wvw-only"] === false || (game && game.mode === "wvw");
+  const clock = ms => "~" + axidps.clock(Math.ceil(ms / 1000) * 1000);
+  const statusText = h => h.status === "ready" ? "ready" : h.status === "cooling" ? clock(h.in_ms) : h.status;
+
+  function render() {
+    const out = document.getElementById("out");
+    const set = html => { if (out._html !== html) { out._html = html; out.innerHTML = html; } };
+    if (!modeOk()) { set(`<p class="empty">WvW only (its settings).</p>`); setStatus(""); return; }
+    const v = B.view(Date.now(), {group: settings.group === "My group" ? "mine" : "all"});
+    setStatus(new Set(v.rows.flatMap(r => r.holders.map(h => h.account))).size);
+    if (!v.rows.length) { set(`<p class="empty">No squad cooldowns seen yet</p>`); return; }
+    set(v.rows.map(r => {
+      const cls = r.ready === r.holders.length ? " all" : r.ready === 0 ? " none" : "";
+      const dots = r.holders.map(h => `<i class="d ${h.status}"></i>`).join("");
+      let html = `<div class="r${cls}" data-label="${esc(r.label)}"><span class="l">${esc(r.label)}</span>` +
+        `<span class="dots">${dots}</span><span class="c">${r.ready} ready</span>` +
+        `<span class="x">${r.next_ms === null ? "" : "next " + clock(r.next_ms)}</span></div>`;
+      if (open.has(r.label)) {
+        html += `<div class="hs">` + r.holders.map(h => {
+          const icon = h.spec && axidps.specIcon ? axidps.specIcon(h.spec, "svg") : "";
+          return `<div class="h ${h.status}${h.me ? " me" : ""}">` +
+            (icon ? `<img src="${esc(icon)}" alt="">` : `<span></span>`) +
+            `<span class="n">${esc(h.name)}</span><span class="s">${esc(statusText(h))}</span></div>`;
+        }).join("") + `</div>`;
+      }
+      return html;
+    }).join(""));
+  }
+
+  let lastStatus = null;
+  function setStatus(n) {
+    const text = n ? `${n} seen` : "";
+    if (text !== lastStatus && axidps.window && axidps.window.setStatus) { lastStatus = text; axidps.window.setStatus(text); }
+  }
+
+  function applyRows(rows) {
+    haveRows = true;
+    B.setRows(rows);
+    render();
+  }
+
+  document.getElementById("out").addEventListener("click", e => {
+    const r = e.target.closest(".r");
+    if (!r) return;
+    const l = r.dataset.label;
+    if (open.has(l)) open.delete(l); else open.add(l);
+    render();
+  });
+
+  axidps.on("settings", s => {
+    settings = s || {};
+    // The rows come from the Rows editor; until it has sent any, use the copy kept last time.
+    if (!gotChannelRows) applyRows(R.normalize(settings.rows) || R.defaults());
+    else render();
+  });
+  axidps.on("channel", m => {
+    if (!m || m.channel !== R.CHANNEL || !me || m.from !== me) {
+      if (m && !loggedFrom) { loggedFrom = true; console.log("squad-cooldowns: channel message from", m.from); }
+      return;
+    }
+    const rows = m.data && R.normalize(m.data.rows);
+    if (!rows) return;
+    gotChannelRows = true;
+    applyRows(rows);
+    axidps.settings.set({...axidps.settings.get(), rows});
+  });
+  axidps.on("game", g => { game = g; });
+  axidps.on("squad", s => B.squad(s, Date.now()));
+  axidps.on("combat", b => B.push(b, Date.now()));
+  axidps.ready(info => {
+    me = info && info.plugin;
+    const ev = axidps.events || [];
+    if (!ev.includes("combat") || !ev.includes("squad")) {
+      document.getElementById("out").innerHTML = `<p class="empty">Needs a newer axidps.</p>`;
+      return;
+    }
+    if (!haveRows) applyRows(R.normalize(axidps.settings.get().rows) || R.defaults());
+    if (axidps.send) axidps.send(R.CHANNEL, {want: "rows"});
+    setInterval(render, 250);
+  });
+</script>
