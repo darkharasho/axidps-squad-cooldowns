@@ -47,6 +47,20 @@ function page(file, feed, extra) {
   return html.replace("<style>", `<style>${THEME}`);
 }
 
+const rowsFeed = `function feed() {
+  emit("squad", SQUAD);
+  const ev = [];
+  for (let k = 0; k < 14; k++) ev.push(cast(1000 + k, 2, 10236));
+  for (let k = 0; k < 6; k++) ev.push(cast(2000 + k, 1, 9153));
+  for (let k = 0; k < 8; k++) ev.push(cast(3000 + k, 9, 31700));
+  emit("combat", {agents: AG, skills: {"10236": "Signet of Inspiration", "9153": "\\"Stand Your Ground!\\"", "31700": "Glyph of Unity"}, events: ev});
+  emit("settings", {});
+}`;
+// The GW2 API stand-in: every skill is a Thief skill with a 20 s recharge.
+const fakeFetch = `window.fetch = async url => { const id = Number(/ids=(\\d+)/.exec(url)[1]);
+  return {ok: true, json: async () => [{id, name: "API name " + id, professions: ["Thief"], facts: [{type: "Recharge", value: 20}]}]}; };`;
+
 fs.writeFileSync(path.join(__dirname, "preview.html"), page("board.html", boardFeed));
-console.log("wrote dev/preview.html");
+fs.writeFileSync(path.join(__dirname, "rows-preview.html"), page("rows.html", rowsFeed, fakeFetch));
+console.log("wrote dev/preview.html and dev/rows-preview.html");
 module.exports = {page};

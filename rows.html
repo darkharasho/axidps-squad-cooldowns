@@ -1,0 +1,193 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="/_sdk/axidps.js"></script>
+<script src="skills.js"></script>
+<script src="rows.js"></script>
+<script src="catalogue.js"></script>
+<style>
+  body { padding: 6px 8px 10px; box-sizing: border-box; min-width: 360px; }
+  button { font: inherit; color: var(--text); background: var(--raise); border: var(--bw) solid var(--line);
+    border-radius: var(--rs); padding: 1px 7px; cursor: pointer; line-height: 18px; }
+  button:hover { border-color: var(--line-hi); color: var(--title); }
+  button.on { border-color: var(--accent); color: var(--title); }
+  button.ghost { background: none; border-color: transparent; color: var(--dim); }
+  button.ghost:hover { color: var(--title); }
+  button.warn { border-color: var(--bad); color: var(--bad); }
+  .row { border: var(--bw) solid var(--line); border-radius: var(--rs); margin-bottom: 6px; }
+  .row.hidden { opacity: .5; }
+  .rh { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-bottom: var(--bw) solid var(--line); }
+  .rh .lab { font-weight: 600; color: var(--title); }
+  .rh .sp { flex: 1; }
+  .sk { display: grid; grid-template-columns: 1fr 52px auto auto auto; gap: 4px; align-items: center; padding: 1px 6px; }
+  .sk .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sk .n span { color: var(--dim); }
+  .sk .t { text-align: right; font-variant-numeric: tabular-nums; }
+  .sk .t.zero { color: var(--bad); white-space: nowrap; }
+  .rf { display: flex; justify-content: flex-end; padding: 3px 4px; }
+  .none { color: var(--dim); padding: 2px 6px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: var(--bw) solid var(--line); }
+  .add { padding: 4px; border-top: var(--bw) solid var(--line); }
+  .tabs { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .tabs .sp { flex: 1; }
+  .profs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+  .it { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 1px 2px; }
+  .it .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .it .n span { color: var(--dim); }
+  .note { color: var(--dim); font-size: 11px; padding: 3px 2px 0; }
+  .foot { display: flex; gap: 6px; margin-top: 4px; }
+</style>
+<div id="out"></div>
+<script>
+  "use strict";
+  const R = window.sqcdRows;
+  const {CATALOGUE, PROFESSIONS} = window.sqcdCatalogue;
+  const esc = s => axidps.esc(String(s ?? ""));
+  const seen = R.createSeen();
+  const lookups = new Map();     // skill id -> Promise of the /v2/skills entry (null when it failed)
+  let rows = null, me = null, seenKey = "";
+  let addFor = null, tab = "seen", prof = PROFESSIONS[0], pickFor = null, resetArmed = null, busy = false;
+
+  function save() {
+    axidps.settings.set({...axidps.settings.get(), rows});
+    if (axidps.send) axidps.send(R.CHANNEL, {rows});
+  }
+  function change(next) {
+    if (next === rows) return;
+    rows = next;
+    save();
+    render();
+  }
+
+  function lookup(id) {
+    if (!lookups.has(id)) {
+      lookups.set(id, fetch(`https://api.guildwars2.com/v2/skills?ids=${id}`)
+        .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status)))
+        .then(list => (Array.isArray(list) && list.find(s => s && s.id === id)) || null)
+        .catch(() => { lookups.delete(id); return null; }));
+    }
+    return lookups.get(id);
+  }
+
+  async function addSeen(i, s) {
+    if (busy) return;
+    busy = true;
+    try {
+      const a = await lookup(s.id);
+      if (!a) axidps.toast && axidps.toast("Couldn't reach the GW2 API; set the recharge with +", "bad");
+      const skill = {ids: [s.id], name: (a && typeof a.name === "string" && a.name) || s.name || `Skill ${s.id}`,
+        prof: (a && Array.isArray(a.professions) && a.professions[0]) || "", recharge_ms: a ? R.rechargeFrom(a) : 0};
+      change(R.addSkill(rows, i, skill));
+    } finally { busy = false; }
+  }
+
+  const secs = ms => `${Math.round(ms / 1000)} s`;
+
+  function addPanel(i) {
+    const used = new Set(rows.flatMap(r => r.skills.flatMap(s => s.ids)));
+    const full = rows[i].skills.length >= R.MAX_SKILLS;
+    let html = `<div class="add"><div class="tabs">` +
+      `<button data-a="tab" data-v="seen" class="${tab === "seen" ? "on" : ""}">Seen in squad</button>` +
+      `<button data-a="tab" data-v="prof" class="${tab === "prof" ? "on" : ""}">By profession</button>` +
+      `<span class="sp"></span><button class="ghost" data-a="close">Done</button></div>`;
+    if (full) html += `<p class="note">This row has ${R.MAX_SKILLS} skills, the most it can hold.</p>`;
+    if (tab === "seen") {
+      const list = seen.list(rows);
+      html += list.length ? list.slice(0, 30).map(s =>
+        `<div class="it"><span class="n">${esc(s.name || "Skill " + s.id)}<span>${s.spec ? " · " + esc(s.spec) : ""} · seen ${s.count}×</span></span>` +
+        `<button data-a="seen" data-v="${s.id}"${full ? " disabled" : ""}>Add</button></div>`).join("")
+        : `<p class="none">Nothing seen yet. Skills your squad mates cast show here.</p>`;
+      html += `<p class="note">Counts casts seen near you since this page started. A skill with no recharge in the GW2 API is added at 0 s: set it with +.</p>`;
+    } else {
+      html += `<div class="profs">` + PROFESSIONS.map(p =>
+        `<button data-a="prof" data-v="${esc(p)}" class="${p === prof ? "on" : ""}">${esc(p)}</button>`).join("") + `</div>`;
+      html += CATALOGUE[prof].map((s, k) => {
+        const have = s.ids.some(id => used.has(id));
+        return `<div class="it"><span class="n">${esc(s.name)}<span> · ${secs(s.recharge_ms)}</span></span>` +
+          `<button data-a="cat" data-v="${k}"${have || full ? " disabled" : ""}>${have ? "Added" : "Add"}</button></div>`;
+      }).join("");
+    }
+    return html + `</div>`;
+  }
+
+  function render() {
+    const out = document.getElementById("out");
+    if (!rows) { out.innerHTML = ""; return; }
+    let html = rows.map((r, i) => {
+      let h = `<div class="row${r.show ? "" : " hidden"}"><div class="rh">` +
+        `<button class="ghost lab" data-a="label" data-i="${i}" data-tip="Change the name">${esc(R.labelOf(r))} ▾</button><span class="sp"></span>` +
+        `<button data-a="show" data-i="${i}" data-tip="${r.show ? "Showing on the board" : "Hidden from the board"}">${r.show ? "👁" : "—"}</button>` +
+        `<button data-a="up" data-i="${i}"${i === 0 ? " disabled" : ""}>▲</button>` +
+        `<button data-a="down" data-i="${i}"${i === rows.length - 1 ? " disabled" : ""}>▼</button>` +
+        `<button data-a="del" data-i="${i}" data-tip="Remove this row">✕</button></div>`;
+      if (pickFor === i) {
+        h += `<div class="pick">` + R.freeLabels(rows).map(n => `<button data-a="setlabel" data-i="${i}" data-v="${esc(n)}">${esc(n)}</button>`).join("") +
+          `<button data-a="setlabel" data-i="${i}" data-v="">First skill's name</button></div>`;
+      }
+      h += r.skills.length ? r.skills.map((s, j) =>
+        `<div class="sk"><span class="n">${esc(s.name)}<span>${s.prof ? " · " + esc(s.prof) : ""}</span></span>` +
+        (s.recharge_ms > 0 ? `<span class="t">${secs(s.recharge_ms)}</span>` : `<span class="t zero">set a recharge</span>`) +
+        `<button data-a="minus" data-i="${i}" data-j="${j}">−</button><button data-a="plus" data-i="${i}" data-j="${j}">+</button>` +
+        `<button class="ghost" data-a="rmskill" data-i="${i}" data-j="${j}" data-tip="Remove this skill">✕</button></div>`).join("")
+        : `<p class="none">No skills yet.</p>`;
+      h += addFor === i ? addPanel(i) : `<div class="rf"><button data-a="add" data-i="${i}">+ Add skill</button></div>`;
+      return h + `</div>`;
+    }).join("");
+    html += `<div class="foot">` + (rows.length < R.MAX_ROWS ? `<button data-a="newrow">+ New row</button>` : "") +
+      `<button data-a="reset" class="${resetArmed ? "warn" : ""}">${resetArmed ? "Click again to reset" : "Reset to defaults"}</button></div>`;
+    out.innerHTML = html;
+  }
+
+  document.getElementById("out").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled || !rows) return;
+    const a = b.dataset.a, i = Number(b.dataset.i), j = Number(b.dataset.j), v = b.dataset.v;
+    switch (a) {
+      case "label": pickFor = pickFor === i ? null : i; return render();
+      case "setlabel": pickFor = null; return change(R.setLabel(rows, i, v || null)) || render();
+      case "show": return change(R.toggleRow(rows, i));
+      case "up": return change(R.moveRow(rows, i, -1));
+      case "down": return change(R.moveRow(rows, i, 1));
+      case "del": addFor = pickFor = null; return change(R.removeRow(rows, i));
+      case "minus": return change(R.adjust(rows, i, j, -1000));
+      case "plus": return change(R.adjust(rows, i, j, 1000));
+      case "rmskill": return change(R.removeSkill(rows, i, j));
+      case "add": addFor = i; return render();
+      case "close": addFor = null; return render();
+      case "tab": tab = v; return render();
+      case "prof": prof = v; return render();
+      case "cat": return change(R.addSkill(rows, addFor, CATALOGUE[prof][Number(v)]));
+      case "seen": { const s = seen.list(rows).find(x => x.id === Number(v)); if (s) addSeen(addFor, s); return; }
+      case "newrow": addFor = null; return change(R.addRow(rows, null));
+      case "reset":
+        if (resetArmed) { clearTimeout(resetArmed); resetArmed = null; addFor = pickFor = null; return change(R.defaults()) || render(); }
+        resetArmed = setTimeout(() => { resetArmed = null; render(); }, 4000);
+        return render();
+    }
+  });
+
+  function load() {
+    if (rows) return;
+    rows = R.normalize(axidps.settings.get().rows) || R.defaults();
+    render();
+  }
+
+  axidps.on("settings", load);
+  axidps.on("channel", m => {
+    if (!m || m.channel !== R.CHANNEL || !me || m.from !== me || !m.data || m.data.want !== "rows" || !rows) return;
+    axidps.send(R.CHANNEL, {rows});
+  });
+  axidps.on("squad", s => seen.squad(s));
+  axidps.on("combat", b => {
+    seen.push(b);
+    if (addFor === null || tab !== "seen" || busy) return;
+    // Drawn again only when the list shows differently, so the buttons hold still.
+    const key = JSON.stringify(seen.list(rows).slice(0, 30));
+    if (key !== seenKey) { seenKey = key; render(); }
+  });
+  axidps.ready(info => {
+    me = info && info.plugin;
+    load();
+    // The board may have loaded first and asked already: send the rows once now.
+    if (axidps.send) axidps.send(R.CHANNEL, {rows});
+  });
+</script>
