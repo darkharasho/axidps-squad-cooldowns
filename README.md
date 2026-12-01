@@ -1,0 +1,58 @@
+# Squad Cooldowns
+
+An [axidps](https://github.com/darkharasho/axidps) plugin for commanders. It shows which of your
+squad's big cooldowns (veil, portal, bubble, wells, pulls, breach) are ready, from the skills your
+squad mates are seen casting. Squad mates don't need axidps.
+
+## What it does
+
+- **Squad Cooldowns** (the board) has one line per kind of skill:
+  - a dot per squad mate seen using it, filled when it should be ready;
+  - how many are ready, and when the next one comes back.
+
+  Click a line to list who has it: their spec, name and "ready", a countdown, "away" or "down".
+  Click it again to fold it. Squad mates who aren't near you, or are downed or dead, show a grey
+  dot and aren't counted. A line where everyone is ready is bright; one where nobody is, dimmed.
+- **Squad Cooldowns — Rows** is a page in the hub's Options (under Plugins), with **Pop out** so
+  you can edit while you watch the board. Add, remove, reorder and hide lines, pick their names,
+  and add skills:
+  - **Seen in squad:** skills your squad mates have cast this session, most used first.
+  - **By profession:** a built-in list of big WvW cooldowns for each profession.
+
+  Change a skill's recharge with − and + (traits, or a wrong value). **Reset to defaults** puts
+  back the shipped lines after a second click.
+
+### The times are estimates
+
+Every time on the board has a `~`. The plugin sees when someone *starts* casting a skill near you
+and adds the skill's base recharge. It can't see traits, alacrity or other recharge changes, so a
+skill may be ready a few seconds before the board says. A cancelled cast still counts as used. A
+squad mate is only listed once you've seen them use the skill, and drops off after 10 minutes
+without using it. The default recharge times are the WvW ones.
+
+### Settings
+
+In the plugin's cog in the hub:
+- **WvW only:** on by default. Outside WvW the board says so; it keeps tracking.
+- **Show:** the whole squad, or my group.
+
+It only displays: it never presses anything or acts for you, and it covers only your own squad.
+
+## Why it needs `combat` and `api.guildwars2.com`
+
+The board reads when your squad mates cast skills. axidps only sends those to plugins that ask for
+`combat`, shown to you as "Reads combat events involving your squad (hits, heals, boons, casts)".
+It never includes positions.
+
+The Rows page looks up a skill on `api.guildwars2.com` when you add one from "Seen in squad", to
+get its name and recharge. Nothing else goes over the network, and nothing about you or your
+squad is sent: only the skill id.
+
+`squad` (basic) gives the plugin your squad, its subgroups and who is near you. `game` (basic)
+tells it whether you're in WvW. The two windows share your lines on the
+`darkharasho.squad-cooldowns.rows` channel: only the line definitions travel, never combat data.
+The plugin stores nothing but its settings.
+
+## License
+
+MIT
