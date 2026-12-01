@@ -1,0 +1,21 @@
+{
+  "id": "darkharasho.squad-cooldowns",
+  "name": "Squad Cooldowns",
+  "version": "0.1.0",
+  "author": "darkharasho",
+  "api": 1,
+  "permissions": ["combat", "squad", "game"],
+  "network": ["api.guildwars2.com"],
+  "channels": ["darkharasho.squad-cooldowns.rows"],
+  "windows": [
+    {"id": "board", "title": "Squad Cooldowns", "entry": "board.html", "open": false, "place": "beside-meter",
+     "description": "which of the squad's big cooldowns are ready",
+     "icon": "activity",
+     "settings": [
+       {"key": "wvw-only", "type": "toggle", "label": "WvW only", "default": true},
+       {"key": "group", "type": "choice", "label": "Show", "options": ["Whole squad", "My group"], "default": "Whole squad"}
+     ]},
+    {"id": "rows", "title": "Squad Cooldowns — Rows", "entry": "rows.html", "in": "hub", "popout": true,
+     "description": "choose the board's rows and skills"}
+  ]
+}
