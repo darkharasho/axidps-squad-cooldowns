@@ -82,16 +82,35 @@ test("expiry_after_10_minutes", () => {
   assert.strictEqual(row(b.view(1, ALL), "Veil"), undefined);
 });
 
-test("leaving_squad_drops_holder", () => {
+test("leaving_squad_greys_holder", () => {
+  // The squad feed lists only members you've been near on this map, so a missing member may have
+  // left or may just be elsewhere: either way they aren't counted, and they drop after 10 minutes.
   const b = board();
-  b.push(batch([cast(1000, 2, 10187), cast(1000, 2, 10197), cast(1000, 3, 10187)]), 0);
+  b.push(batch([cast(1000, 2, 10187), cast(1000, 2, 10197), cast(1000, 3, 10187), tick(40000)]), 0);
   b.squad({members: SQUAD.members.filter(m => m.account !== ":Ann.2")}, 0);
   const v = b.view(0, ALL);
-  assert.deepStrictEqual(row(v, "Veil").holders.map(h => h.account), [":Bo.3"]);
-  assert.strictEqual(row(v, "Portal"), undefined);
-  // Coming back doesn't bring old casts back.
+  assert.deepStrictEqual(row(v, "Veil").holders.map(h => [h.account, h.status]), [[":Bo.3", "ready"], [":Ann.2", "away"]]);
+  assert.strictEqual(row(v, "Veil").ready, 1);
+  assert.strictEqual(row(b.view(0, {group: "mine"}), "Veil").holders.length, 1, "a missing member is in no group");
   b.squad(SQUAD, 0);
-  assert.deepStrictEqual(row(b.view(0, ALL), "Veil").holders.map(h => h.account), [":Bo.3"]);
+  assert.strictEqual(row(b.view(0, ALL), "Veil").ready, 2);
+});
+
+test("map_change_keeps_holders", () => {
+  const b = board();
+  b.push(batch([cast(1000, 2, 10187), cast(1000, 3, 10187), tick(40000)]), 0);
+  // New map: only you are listed until you come near the others.
+  b.squad({members: [SQUAD.members[0]]}, 0);
+  b.squad(SQUAD, 0);
+  assert.strictEqual(row(b.view(0, ALL), "Veil").ready, 2);
+});
+
+test("no_squad_clears_holders", () => {
+  const b = board();
+  b.push(batch([cast(1000, 2, 10187)]), 0);
+  b.squad(null, 0);
+  b.squad(SQUAD, 0);
+  assert.deepStrictEqual(b.view(0, ALL).rows, []);
 });
 
 test("non_squad_and_unknown_ignored", () => {

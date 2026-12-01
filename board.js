@@ -29,7 +29,8 @@
       }
       if (seen === -Infinity || now - seen > HOLD_MS) return null;
       const m = members.get(account);
-      const status = m && m.here === false ? "away" : m && m.state !== "up" ? "down" : soonest === 0 ? "ready" : "cooling";
+      const status = members.size && !m ? "away" : m && m.here === false ? "away" : m && m.state !== "up" ? "down" :
+        soonest === 0 ? "ready" : "cooling";
       return {account, name: m && m.name ? m.name : account.replace(/^:/, "").replace(/\.\d+$/, ""),
         spec: m && m.spec ? m.spec : "", me: !!(m && m.me), status, in_ms: soonest, group: m ? m.group : null};
     }
@@ -40,11 +41,13 @@
         rows = Array.isArray(next) ? next : [];
         tracked = new Set(rows.flatMap(r => r.skills.flatMap(s => s.ids)));
       },
-      // Accounts no longer in the squad lose their casts.
+      // The feed lists only members you've been near on this map, so a missing member may have
+      // left or may just be elsewhere: they show as away until they're listed again or their casts
+      // are 10 minutes old. No squad at all (you left it) forgets every cast.
       squad(feed) {
         const list = feed && Array.isArray(feed.members) ? feed.members : [];
         members = new Map(list.filter(m => m && m.account).map(m => [m.account, m]));
-        for (const acc of [...casts.keys()]) if (!members.has(acc)) casts.delete(acc);
+        if (!members.size) casts.clear();
       },
       push(batch, local) {
         if (!batch || typeof batch !== "object") return;
