@@ -165,10 +165,13 @@
     }
   });
 
-  function load() {
+  // The stored rows are real only once the settings event has come (they are {} at ready).
+  function load(s) {
     if (rows) return;
-    rows = R.normalize(axidps.settings.get().rows) || R.defaults();
+    rows = R.normalize(s && s.rows) || R.defaults();
     render();
+    // The board may have loaded first and asked already: send the rows once now.
+    if (axidps.send) axidps.send(R.CHANNEL, {rows});
   }
 
   axidps.on("settings", load);
@@ -184,10 +187,5 @@
     const key = JSON.stringify(seen.list(rows).slice(0, 30));
     if (key !== seenKey) { seenKey = key; render(); }
   });
-  axidps.ready(info => {
-    me = info && info.plugin;
-    load();
-    // The board may have loaded first and asked already: send the rows once now.
-    if (axidps.send) axidps.send(R.CHANNEL, {rows});
-  });
+  axidps.ready(info => { me = info && info.plugin; });
 </script>
