@@ -123,3 +123,15 @@ test("board_rows_fold_on_mousedown", () => {
   f({button: 0, target: {closest: () => ({dataset: {label: "Custom 1"}})}});
   assert.ok(p.out.innerHTML.includes('class="hs"'));
 });
+
+test("editor_rename_from_presets", () => {
+  const p = load("rows.html", {});
+  p.start();
+  assert.ok(!/data-a="label"[^>]*data-tip/.test(p.out.innerHTML), "no tooltip to sit over the name list");
+  click(p, btn("label", {i: "0"}));
+  assert.ok(p.out.innerHTML.includes('data-a="setlabel"'), "the name list opens");
+  click(p, btn("setlabel", {i: "0", v: "Stability"}));
+  assert.strictEqual(p.sent.at(-1).rows[0].label, "Stability");
+  assert.strictEqual(p.saved.at(-1).rows[0].label, "Stability");
+  assert.ok(!p.out.innerHTML.includes('data-a="setlabel"'), "the list closes");
+});
