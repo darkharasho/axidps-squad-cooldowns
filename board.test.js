@@ -195,3 +195,84 @@ test("core_restart_clears", () => {
   assert.strictEqual(row(v, "Veil"), undefined);
   assert.strictEqual(row(v, "Portal").holders[0].in_ms, 72000);
 });
+
+// Recharge modifiers: Mimic, alacrity and recharge learned from early casts.
+const buff = (t, dst, skill, duration) => ({t, type: "buff", src: dst, dst, skill, duration});
+const buffEnd = (t, dst, skill) => ({t, type: "buff_end", src: 0, dst, skill});
+const inMs = (b, label, account, local = 0) => row(b.view(local, ALL), label).holders.find(h => h.account === account).in_ms;
+const MIMIC = 29578, ALACRITY = 30328;
+
+test("mimic_makes_the_next_utility_recharge_in_a_second", () => {
+  const b = board();
+  b.push(batch([cast(1000, 3, MIMIC), cast(3000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 1000, "Veil after Mimic: 1 s");
+  b.push(batch([tick(4000)]), 0);
+  assert.strictEqual(row(b.view(0, ALL), "Veil").holders[0].status, "ready");
+  // Used up: the next Veil is a full one.
+  b.push(batch([cast(5000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 30000);
+});
+
+test("mimic_expires_and_is_per_player", () => {
+  const b = board();
+  b.push(batch([cast(1000, 3, MIMIC), cast(12000, 3, 10187), cast(2000, 2, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 30000, "after 10 s the Echo is gone");
+  assert.strictEqual(inMs(b, "Veil", ":Ann.2"), 20000, "someone else's Mimic doesn't count");
+});
+
+test("mimic_skips_elites_and_portal", () => {
+  const b = board();
+  b.push(batch([cast(1000, 3, MIMIC), cast(2000, 3, 10197), cast(3000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Portal", ":Bo.3"), 71000, "Portal Entre isn't affected (cast 1 s ago)");
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 1000, "and doesn't use the Echo up");
+});
+
+test("alacrity_speeds_recharge", () => {
+  const b = board();
+  // Bo has alacrity for 8 s from the cast: 8 s count as 10, then 20 s more at the normal rate.
+  b.push(batch([buff(1000, 3, ALACRITY, 8000), cast(1000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 28000);
+  b.push(batch([tick(5000)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 24000);
+  // Duration stacks: 8 s more now runs to 17 s; 16 s of alacrity count as 20, so ready at 27 s.
+  b.push(batch([buff(5000, 3, ALACRITY, 8000)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 22000);
+  // Stripped at 9 s: 8 s of alacrity (10 s of recharge), the other 20 s at the normal rate.
+  b.push(batch([buffEnd(9000, 3, ALACRITY)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 20000);
+  b.push(batch([tick(29000)]), 0);
+  assert.strictEqual(row(b.view(0, ALL), "Veil").holders[0].status, "ready");
+});
+
+test("alacrity_while_the_skill_is_already_cooling", () => {
+  const b = board();
+  b.push(batch([cast(1000, 3, 10187), buff(11000, 3, ALACRITY, 30000)]), 0);
+  // 10 s gone; 20 s of recharge left, at 1.25: 16 s.
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 16000);
+  // Someone else's alacrity doesn't count.
+  b.push(batch([cast(11000, 2, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Ann.2"), 30000);
+});
+
+test("early_casts_teach_the_real_recharge", () => {
+  const b = board();
+  // Veil is 30 s, but Bo casts it again after 24 s (a trait cut it 20%).
+  b.push(batch([cast(1000, 3, 10187), cast(25000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 24000, "the next timer uses the 24 s seen");
+  // Only for Bo.
+  b.push(batch([cast(25000, 2, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Ann.2"), 30000);
+});
+
+test("early_cast_learning_ignores_resets_and_mimic", () => {
+  const b = board();
+  // A cast after only 5 s (under half the recharge) is a reset of some kind, not the real recharge.
+  b.push(batch([cast(1000, 3, 10187), cast(6000, 3, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Bo.3"), 30000);
+  // The 1 s after Mimic teaches nothing either.
+  b.push(batch([cast(7000, 4, MIMIC), cast(8000, 4, 10187), cast(9500, 4, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Cy.4"), 30000);
+  // Alacrity explains an early cast: 8 s under alacrity + 20 s = 30 s of recharge, nothing learned.
+  b.push(batch([buff(20000, 5, ALACRITY, 8000), cast(20000, 5, 10187), cast(48000, 5, 10187)]), 0);
+  assert.strictEqual(inMs(b, "Veil", ":Di.5"), 30000, "still the full 30 s");
+});

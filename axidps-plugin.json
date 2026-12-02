@@ -1,7 +1,7 @@
 {
   "id": "darkharasho.squad-cooldowns",
   "name": "Squad Cooldowns",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "darkharasho",
   "api": 1,
   "permissions": ["combat", "squad", "game"],

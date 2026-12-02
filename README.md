@@ -25,8 +25,14 @@ squad mates are seen casting. Squad mates don't need axidps.
 ### The times are estimates
 
 Every time on the board has a `~`. The plugin sees when someone *starts* casting a skill near you
-and adds the skill's base recharge. It can't see traits, alacrity or other recharge changes, so a
-skill may be ready a few seconds before the board says. A cancelled cast still counts as used. A
+and adds the skill's recharge, adjusted for what it can see:
+- **Alacrity** on that squad mate speeds their timers up while it lasts.
+- **Mimic:** a mesmer's next utility skill after Mimic counts as 1 s.
+- **Traits** and other recharge cuts it can't see directly: when someone uses a skill sooner than
+  the board expected, it takes that as their recharge for that skill from then on.
+
+Something it never saw (alacrity while they were away from you, a reset from another skill) can
+still put a skill ready before the board says. A cancelled cast still counts as used. A
 squad mate is only listed once you've seen them use the skill, and drops off after 10 minutes
 without using it. The default recharge times are the WvW ones.
 
