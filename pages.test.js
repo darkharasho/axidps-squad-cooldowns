@@ -134,11 +134,47 @@ test("editor_rename_from_presets", () => {
   p.start();
   assert.ok(!/data-a="label"[^>]*data-tip/.test(p.out.innerHTML), "no tooltip to sit over the name list");
   click(p, btn("label", {i: "0"}));
-  assert.ok(p.out.innerHTML.includes('data-a="setlabel"'), "the name list opens");
+  assert.strictEqual(p.el("ren").hidden, false, "the rename bar opens");
+  assert.ok(p.el("rpre").innerHTML.includes('data-a="setlabel"'), "with the suggested names");
   click(p, btn("setlabel", {i: "0", v: "Stability"}));
   assert.strictEqual(p.sent.at(-1).rows[0].label, "Stability");
   assert.strictEqual(p.saved.at(-1).rows[0].label, "Stability");
-  assert.ok(!p.out.innerHTML.includes('data-a="setlabel"'), "the list closes");
+  assert.ok(p.el("ren").hidden, "the bar closes");
+});
+
+test("editor_rename_by_typing", () => {
+  const p = load("rows.html", {});
+  p.start();
+  click(p, btn("label", {i: "1"}));
+  const nm = p.el("nm");
+  assert.ok(nm.focused, "the name box takes focus");
+  assert.strictEqual(nm.value, "Portal", "it starts with the row's name");
+  assert.strictEqual(p.el("rto").textContent, "Portal");
+  nm.value = "  Tag   portal ";
+  let prevented = false;
+  nm.listeners.keydown({key: "Enter", preventDefault() { prevented = true; }});
+  assert.ok(prevented);
+  assert.strictEqual(p.sent.at(-1).rows[1].label, "Tag portal");
+  assert.strictEqual(p.saved.at(-1).rows[1].label, "Tag portal");
+  assert.ok(p.el("ren").hidden);
+  assert.match(p.out.innerHTML, /Tag portal/);
+  // A name another row has: refused, said so, the bar stays.
+  click(p, btn("label", {i: "1"}));
+  nm.value = "veil";
+  const n = p.sent.length;
+  click(p, btn("rename"));
+  assert.strictEqual(p.sent.length, n, "nothing sent");
+  assert.strictEqual(p.el("ren").hidden, false);
+  assert.match(p.el("rmsg").textContent, /Another row is called/);
+  // Blank: the first skill's name; Escape closes without renaming.
+  nm.value = "";
+  click(p, btn("rename"));
+  assert.strictEqual(p.sent.at(-1).rows[1].label, null);
+  click(p, btn("label", {i: "0"}));
+  nm.value = "Gone";
+  nm.listeners.keydown({key: "Escape", preventDefault() {}});
+  assert.ok(p.el("ren").hidden);
+  assert.strictEqual(p.sent.at(-1).rows[0].label, "Veil");
 });
 
 test("editor_picker_searches_and_adds_with_icons", () => {

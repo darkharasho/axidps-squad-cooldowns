@@ -8,10 +8,17 @@
 
   const CHANNEL = "darkharasho.squad-cooldowns.rows";
   const MAX_ROWS = 12, MAX_SKILLS = 8, MAX_RECHARGE_MS = 600000;
-  const MAX_IDS = 4, MAX_NAME = 60;
+  const MAX_IDS = 4, MAX_NAME = 60, MAX_LABEL = 24;
 
   const clamp = ms => Math.min(MAX_RECHARGE_MS, Math.max(0, Math.round(ms)));
   const str = x => typeof x === "string" ? x.slice(0, MAX_NAME) : "";
+  // A row's name as typed: trimmed, spaces collapsed, at most MAX_LABEL characters; null when empty.
+  const cleanLabel = x => {
+    const t = typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL).trim() : "";
+    return t || null;
+  };
+  // Names compare without case, so "veil" and "Veil" aren't two rows.
+  const same = (a, b) => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
   const copy = rows => rows.map(r => ({label: r.label, show: r.show, skills: r.skills.map(s => ({...s, ids: [...s.ids]}))}));
 
   function cleanSkill(s) {
@@ -30,14 +37,17 @@
       if (out.length >= MAX_ROWS) break;
       if (!r || typeof r !== "object" || Array.isArray(r)) continue;
       const skills = (Array.isArray(r.skills) ? r.skills : []).map(cleanSkill).filter(Boolean).slice(0, MAX_SKILLS);
-      out.push({label: ROW_NAMES.includes(r.label) ? r.label : null, show: typeof r.show === "boolean" ? r.show : true, skills});
+      const label = cleanLabel(r.label);
+      out.push({label: label && !out.some(o => same(o.label, label)) ? label : null, show: typeof r.show === "boolean" ? r.show : true, skills});
     }
     return out;
   }
 
   const defaults = () => copy(DEFAULT_ROWS);
   const labelOf = row => row.label || (row.skills[0] && row.skills[0].name) || "New row";
-  const freeLabels = rows => ROW_NAMES.filter(n => !rows.some(r => r.label === n));
+  // The suggested names no row uses yet (any name can be typed).
+  const freeLabels = rows => ROW_NAMES.filter(n => !rows.some(r => same(r.label, n)));
+  const taken = (rows, label, except) => rows.some((r, k) => k !== except && same(r.label, label));
 
   // Every op returns a new list (or the same list when it refuses) and never changes its input.
   const at = (rows, i, f) => {
@@ -49,8 +59,8 @@
 
   function addRow(rows, label) {
     if (rows.length >= MAX_ROWS) return rows;
-    const ok = label !== null && freeLabels(rows).includes(label);
-    return [...copy(rows), {label: ok ? label : null, show: true, skills: []}];
+    const l = cleanLabel(label);
+    return [...copy(rows), {label: l && !taken(rows, l) ? l : null, show: true, skills: []}];
   }
   const removeRow = (rows, i) => rows[i] ? copy(rows).filter((_, k) => k !== i) : rows;
   function moveRow(rows, i, dir) {
@@ -61,9 +71,12 @@
     return out;
   }
   const toggleRow = (rows, i) => at(rows, i, r => { r.show = !r.show; });
+  // Any name (cleanLabel), or null for the first skill's name; refused when another row has it.
   const setLabel = (rows, i, label) => at(rows, i, r => {
-    if (label !== null && !freeLabels(rows).includes(label)) return false;
-    r.label = label;
+    const l = cleanLabel(label);
+    if (l && taken(rows, l, i)) return false;
+    if (l === r.label) return false;
+    r.label = l;
   });
 
   const addSkill = (rows, i, skill) => at(rows, i, r => {
@@ -122,7 +135,7 @@
     };
   }
 
-  const api = {CHANNEL, MAX_ROWS, MAX_SKILLS, MAX_RECHARGE_MS, normalize, defaults, labelOf, freeLabels,
+  const api = {CHANNEL, MAX_LABEL, cleanLabel, MAX_ROWS, MAX_SKILLS, MAX_RECHARGE_MS, normalize, defaults, labelOf, freeLabels,
     addRow, removeRow, moveRow, toggleRow, setLabel, addSkill, removeSkill, adjust, rechargeFrom, createSeen};
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.sqcdRows = api;

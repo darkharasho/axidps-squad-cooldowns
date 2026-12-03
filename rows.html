@@ -34,7 +34,16 @@
   /* The picker: above the rows, never redrawn as a whole (its search box keeps focus). */
   #pick { position: sticky; top: 0; z-index: 2; background: var(--bg, #1b1f27); border: var(--bw) solid var(--accent);
     border-radius: var(--rs); padding: 4px 6px 6px; margin-bottom: 8px; }
-  #pick[hidden] { display: none; }
+  #pick[hidden], #ren[hidden] { display: none; }
+  /* The rename bar: like the picker, its name box is never redrawn (it keeps focus). */
+  #ren { position: sticky; top: 0; z-index: 2; background: var(--bg, #1b1f27); border: var(--bw) solid var(--accent);
+    border-radius: var(--rs); padding: 4px 6px 6px; margin-bottom: 8px; }
+  #ren .nmrow { display: flex; gap: 4px; margin-bottom: 4px; }
+  #nm { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; color: var(--text); background: var(--raise);
+    border: var(--bw) solid var(--line); border-radius: var(--rs); padding: 3px 7px; outline: none; }
+  #nm:focus { border-color: var(--accent); }
+  #rpre { display: flex; flex-wrap: wrap; gap: 4px; }
+  #rmsg { color: var(--bad); font-size: 11px; padding: 3px 2px 0; }
   .ph { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .ph .to { color: var(--dim); }
   .ph .to b { color: var(--title); }
@@ -57,6 +66,13 @@
   .foot { display: flex; gap: 6px; margin-top: 4px; }
 </style>
 <div id="page">
+  <div id="ren" hidden>
+    <div class="ph"><span class="to">Name of <b id="rto"></b></span><span class="sp"></span><button class="ghost" data-a="closeren">Done</button></div>
+    <div class="nmrow"><input id="nm" maxlength="24" spellcheck="false" autocomplete="off" placeholder="Type a name, then Enter">
+      <button data-a="rename">Rename</button></div>
+    <div id="rpre"></div>
+    <div id="rmsg" hidden></div>
+  </div>
   <div id="pick" hidden>
     <div class="ph"><span class="to">Add to <b id="pto"></b></span><span class="sp"></span><button class="ghost" data-a="close">Done</button></div>
     <input id="q" type="search" maxlength="40" spellcheck="false" autocomplete="off" placeholder="Search skills, elite specs or professions">
@@ -171,7 +187,7 @@
     const out = $("out");
     if (!rows) { out.innerHTML = ""; renderPick(); return; }
     let html = rows.map((r, i) => {
-      let h = `<div class="row${r.show ? "" : " hidden"}${addFor === i ? " adding" : ""}"><div class="rh">` +
+      let h = `<div class="row${r.show ? "" : " hidden"}${addFor === i || pickFor === i ? " adding" : ""}"><div class="rh">` +
         `<button class="ghost lab" data-a="label" data-i="${i}">${esc(R.labelOf(r))} ▾</button><span class="sp"></span>` +
         `<button data-a="show" data-i="${i}" data-tip="${r.show ? "Showing on the board" : "Hidden from the board"}">${r.show ? "👁" : "—"}</button>` +
         `<button data-a="up" data-i="${i}"${i === 0 ? " disabled" : ""}>▲</button>` +
@@ -179,10 +195,6 @@
         `<button data-a="del" data-i="${i}" data-tip="Remove this row">✕</button></div>`;
       // No tooltip on the name button: the SDK's tip, left showing after the redraw, sat over
       // the first names in this list and took the click.
-      if (pickFor === i) {
-        h += `<div class="pick">` + R.freeLabels(rows).map(n => `<button data-a="setlabel" data-i="${i}" data-v="${esc(n)}">${esc(n)}</button>`).join("") +
-          `<button data-a="setlabel" data-i="${i}" data-v="">First skill's name</button></div>`;
-      }
       h += r.skills.length ? r.skills.map((s, j) =>
         `<div class="sk">${icon(P.iconOf(s.ids[0]))}<span class="n">${esc(s.name)}<span>${s.prof ? " · " + esc(s.prof) : ""}</span></span>` +
         (s.recharge_ms > 0 ? `<span class="t">${secs(s.recharge_ms)}</span>` : `<span class="t zero">set a recharge</span>`) +
@@ -196,10 +208,43 @@
       `<button data-a="reset" class="${resetArmed ? "warn" : ""}">${resetArmed ? "Click again to reset" : "Reset to defaults"}</button></div>`;
     out.innerHTML = html;
     renderPick();
+    renderRen();
+  }
+
+  // The rename bar: the name box (kept as typed between redraws), the suggested names no row uses
+  // yet, and "First skill's name".
+  function renderRen() {
+    const box = $("ren");
+    box.hidden = pickFor === null || !rows || !rows[pickFor];
+    if (box.hidden) return;
+    $("rto").textContent = R.labelOf(rows[pickFor]);
+    $("rpre").innerHTML = R.freeLabels(rows).map(n => `<button data-a="setlabel" data-i="${pickFor}" data-v="${esc(n)}">${esc(n)}</button>`).join("") +
+      `<button data-a="setlabel" data-i="${pickFor}" data-v="">First skill's name</button>`;
+  }
+  function openRename(i) {
+    pickFor = pickFor === i ? null : i;
+    addFor = null;
+    renMsg("");
+    if (pickFor !== null) $("nm").value = rows[pickFor].label || "";
+    render();
+    // Straight to typing (axidps forwards keys to a focused field on a page in the hub).
+    if (pickFor !== null && $("nm").focus) $("nm").focus();
+  }
+  function renMsg(t) { $("rmsg").textContent = t; $("rmsg").hidden = !t; }
+  // Name the open row: what's typed (blank: its first skill's name), or v from a suggestion.
+  function rename(v) {
+    if (pickFor === null || !rows[pickFor]) return;
+    const label = R.cleanLabel(v);
+    const next = R.setLabel(rows, pickFor, label);
+    if (next === rows && label !== rows[pickFor].label) return renMsg(`Another row is called “${label}”.`);
+    pickFor = null;
+    renMsg("");
+    return change(next) || render();
   }
 
   function openPicker(i) {
     addFor = addFor === i ? null : i;
+    pickFor = null;
     render();
     // Straight to typing (axidps forwards keys to a focused field on a page in the hub).
     if (addFor !== null && $("q").focus) $("q").focus();
@@ -213,11 +258,13 @@
     if (!b || b.disabled || !rows) return;
     const a = b.dataset.a, i = Number(b.dataset.i), j = Number(b.dataset.j), v = b.dataset.v;
     switch (a) {
-      case "label": pickFor = pickFor === i ? null : i; return render();
-      case "setlabel": pickFor = null; return change(R.setLabel(rows, i, v || null)) || render();
+      case "label": return openRename(i);
+      case "setlabel": return rename(v);
+      case "rename": return rename($("nm").value);
+      case "closeren": pickFor = null; renMsg(""); return render();
       case "show": return change(R.toggleRow(rows, i));
-      case "up": addFor = null; return change(R.moveRow(rows, i, -1));
-      case "down": addFor = null; return change(R.moveRow(rows, i, 1));
+      case "up": addFor = pickFor = null; return change(R.moveRow(rows, i, -1));
+      case "down": addFor = pickFor = null; return change(R.moveRow(rows, i, 1));
       case "del": addFor = pickFor = null; return change(R.removeRow(rows, i));
       case "minus": return change(R.adjust(rows, i, j, -1000));
       case "plus": return change(R.adjust(rows, i, j, 1000));
@@ -228,13 +275,18 @@
       case "prof": prof = v; return renderPick();
       case "entry": return addEntry(P.find(Number(v)));
       case "seen": { const s = seen.list(rows).find(x => x.id === Number(v)); if (s) addSeen(addFor, s); return; }
-      case "newrow": addFor = null; return change(R.addRow(rows, null));
+      case "newrow": addFor = pickFor = null; return change(R.addRow(rows, null));
       case "reset":
         if (resetArmed) { clearTimeout(resetArmed); resetArmed = null; addFor = pickFor = null; return change(R.defaults()) || render(); }
         resetArmed = setTimeout(() => { resetArmed = null; render(); }, 4000);
         return render();
     }
   });
+  $("nm").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); rename($("nm").value); }
+    else if (e.key === "Escape") { e.preventDefault(); pickFor = null; renMsg(""); render(); }
+  });
+  $("nm").addEventListener("input", () => renMsg(""));
   $("q").addEventListener("input", e => { query = String(e.target.value || ""); renderPick(); });
   $("q").addEventListener("keydown", e => {
     if (e.key !== "Enter" || addFor === null || !rows) return;

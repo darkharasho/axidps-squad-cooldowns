@@ -18,8 +18,9 @@ test("normalize_rejects_junk", () => {
   assert.strictEqual(R.normalize(big).length, 12);
   const r = R.normalize([{label: "Nope", show: "yes", skills: [{ids: ["x", 5], name: "n".repeat(500), prof: 3, recharge_ms: -4},
     {ids: [], name: "e", prof: "M", recharge_ms: 1}, ...Array(10).fill({ids: [7], name: "s", prof: "M", recharge_ms: 999999})]}]);
-  assert.strictEqual(r[0].label, null);
+  assert.strictEqual(r[0].label, "Nope", "any name is kept");
   assert.strictEqual(r[0].show, true);
+  assert.deepStrictEqual(R.normalize(big).map(x => x.label).slice(0, 2), ["Veil", null], "a name only once");
   assert.deepStrictEqual(r[0].skills[0].ids, [5]);
   assert.strictEqual(r[0].skills[0].name.length, 60);
   assert.strictEqual(r[0].skills[0].prof, "");
@@ -58,6 +59,7 @@ test("row_ops", () => {
   assert.deepStrictEqual(a[6], {label: "Stability", show: true, skills: []});
   assert.strictEqual(R.addRow(d, null)[6].label, null);
   assert.strictEqual(R.addRow(d, "Veil")[6].label, null, "a used name isn't taken twice");
+  assert.strictEqual(R.addRow(d, "Rezzers")[6].label, "Rezzers");
   let full = d;
   while (full.length < 12) full = R.addRow(full, null);
   assert.strictEqual(R.addRow(full, null), full, "refuses a 13th row");
@@ -70,8 +72,13 @@ test("row_ops", () => {
   assert.strictEqual(R.toggleRow(R.toggleRow(d, 2), 2)[2].show, true);
   assert.strictEqual(R.setLabel(d, 0, "Stability")[0].label, "Stability");
   assert.strictEqual(R.setLabel(d, 0, null)[0].label, null);
-  assert.strictEqual(R.setLabel(d, 0, "Bogus"), d);
+  assert.strictEqual(R.setLabel(d, 0, "  Tag   bubbles ")[0].label, "Tag bubbles", "any name, tidied");
+  assert.strictEqual(R.setLabel(d, 0, "x".repeat(40))[0].label.length, R.MAX_LABEL);
+  assert.strictEqual(R.setLabel(d, 0, "   ")[0].label, null, "blank is the first skill's name");
   assert.strictEqual(R.setLabel(d, 0, "Portal"), d, "a name another row uses");
+  assert.strictEqual(R.setLabel(d, 0, "portal"), d, "in any case");
+  assert.strictEqual(R.setLabel(d, 0, "VEIL")[0].label, "VEIL", "its own name in another case");
+  assert.strictEqual(R.setLabel(d, 0, "Veil"), d, "no change");
   const free = R.freeLabels(d);
   for (const n of ["Veil", "Portal", "Bubble", "Wells", "Pulls", "Breach"]) assert.ok(!free.includes(n));
   assert.ok(free.includes("Stability"));

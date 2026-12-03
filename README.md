@@ -14,8 +14,9 @@ squad mates are seen casting. Squad mates don't need axidps.
   Click it again to fold it. Squad mates who aren't near you, or are downed or dead, show a grey
   dot and aren't counted. A line where everyone is ready is bright; one where nobody is, dimmed.
 - **Squad Cooldowns — Rows** is a page in the hub's Options (under Plugins), with **Pop out** so
-  you can edit while you watch the board. Add, remove, reorder and hide lines, pick their names,
-  and add skills with **+ Add skill**, each with its icon:
+  you can edit while you watch the board. Add, remove, reorder and hide lines, and add skills
+  with **+ Add skill**, each with its icon. Click a line's name to rename it: type any name (up
+  to 24 characters) and press Enter, or pick a suggested one. Typing needs the page in the hub.
   - **Search** every profession skill worth tracking (about 950: heals, utilities, elites, and
     weapon and profession skills with a 15 s recharge or more) by name, elite spec or profession,
     or by skill id. Enter adds the first match. Typing needs axidps 1.0.30 or later, with the page
