@@ -22,7 +22,9 @@ const m = (a, g, o) => Object.assign({name: a.slice(1, a.indexOf(".")), account:
 const SQUAD = {members: [m(":Rin.1", 1, {me: true}), m(":Jo.2", 1, {spec: "Chronomancer"}), m(":Kael.3", 1, {spec: "Mirage"}),
   m(":Mira.4", 1, {spec: "Spellbreaker", here: false}), m(":Tov.5", 1, {spec: "Reaper", state: "down"}),
   m(":Ash.6", 2, {spec: "Scourge"}), m(":Bex.7", 2, {spec: "Harbinger"}), m(":Cal.8", 2, {spec: "Virtuoso"}),
-  m(":Dax.9", 2, {spec: "Druid"})], fight: {active: true}};
+  m(":Dax.9", 2, {spec: "Druid"}),
+  // A big squad: many mesmers on Veil, so the board shows its bar instead of dots.
+  ...Array.from({length: 12}, (_, i) => m(":Mes" + i + "." + (20 + i), 3 + (i >> 2), {spec: "Chronomancer"}))], fight: {active: true}};
 const AG = {}; SQUAD.members.forEach((x, i) => AG[i + 1] = {kind: "squad", account: x.account});
 const cast = (t, src, skill) => ({t, type: "cast", src, dst: 0, skill});
 ${feed}
@@ -36,6 +38,7 @@ const boardFeed = `function feed() {
     cast(10000, 1, 9147), cast(10000, 2, 10187), cast(20000, 2, 10186), cast(190000, 3, 10187),
     cast(185000, 5, 29740), cast(190000, 5, 10546), cast(195000, 6, 10545), cast(10000, 6, 10620),
     cast(50000, 7, 42355), cast(198000, 7, 10607), cast(10000, 8, 10187), cast(10000, 9, 12638),
+    ...Array.from({length: 12}, (_, i) => cast(120000 + i * 7000, 10 + i, 10187)),
     {t: 200000, type: "strike", src: 1, dst: 50, skill: 1, value: 1}].sort((a, b) => a.t - b.t)});
   emit("settings", {group: "Whole squad", "wvw-only": true});
 }`;
