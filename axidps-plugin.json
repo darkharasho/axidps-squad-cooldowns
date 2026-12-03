@@ -1,11 +1,11 @@
 {
   "id": "darkharasho.squad-cooldowns",
   "name": "Squad Cooldowns",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": "darkharasho",
   "api": 1,
   "permissions": ["combat", "squad", "game"],
-  "network": ["api.guildwars2.com"],
+  "network": ["api.guildwars2.com", "render.guildwars2.com"],
   "channels": ["darkharasho.squad-cooldowns.rows"],
   "windows": [
     {"id": "board", "title": "Squad Cooldowns", "entry": "board.html", "open": false, "place": "beside-meter",

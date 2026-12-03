@@ -33,7 +33,7 @@ jobs:
         run: node --test
 
       - name: Zip the plugin
-        run: zip -X -q squad-cooldowns.zip axidps-plugin.json README.md LICENSE board.html board.js rows.html rows.js skills.js catalogue.js
+        run: zip -X -q squad-cooldowns.zip axidps-plugin.json README.md LICENSE board.html board.js rows.html rows.js skills.js catalogue.js allskills.js picker.js
 
       - name: Attach it to the release
         env:

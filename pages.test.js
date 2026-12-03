@@ -10,7 +10,10 @@ function load(file, stored, extra = {}) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const H = {}, sent = [], saved = [];
   let settings = {}, readyFn = null;
-  const out = {innerHTML: "", listeners: {}, addEventListener(t, f) { this.listeners[t] = f; }};
+  const els = {};
+  const el = id => els[id] || (els[id] = {id, innerHTML: "", textContent: "", value: "", hidden: false, listeners: {},
+    addEventListener(t, f) { this.listeners[t] = f; }, focus() { this.focused = true; }});
+  const out = el("out");
   const axidps = {
     on(t, f) { (H[t] = H[t] || []).push(f); },
     ready(f) { readyFn = f; },
@@ -20,16 +23,17 @@ function load(file, stored, extra = {}) {
     settings: {get: () => JSON.parse(JSON.stringify(settings)), set(o) { settings = o; saved.push(JSON.parse(JSON.stringify(o))); }},
     window: {setStatus() {}},
   };
-  const ctx = {axidps, document: {getElementById: () => out}, console, setInterval() {}, setTimeout, clearTimeout,
+  const ctx = {axidps, document: {getElementById: el}, console, setInterval() {}, setTimeout, clearTimeout,
     Date, JSON, Math, Number, String, Set, Map, Promise, fetch: () => new Promise(() => {}),
-    sqcdRows: R, sqcdBoard: require("./board.js"), sqcdSkills: require("./skills.js"), sqcdCatalogue: require("./catalogue.js")};
+    sqcdRows: R, sqcdBoard: require("./board.js"), sqcdSkills: require("./skills.js"), sqcdCatalogue: require("./catalogue.js"),
+    sqcdAllSkills: require("./allskills.js"), sqcdPicker: require("./picker.js")};
   Object.assign(ctx, extra);
   ctx.window = ctx;
   vm.createContext(ctx);
   for (const s of scripts) vm.runInContext(s, ctx);
   const emit = (t, v) => (H[t] || []).forEach(f => f(v));
   return {
-    sent, saved, out, emit,
+    sent, saved, out, emit, el,
     start() {
       readyFn({plugin: "darkharasho.squad-cooldowns", window: "w", api: 1, permissions: []});
       settings = JSON.parse(JSON.stringify(stored));
@@ -71,7 +75,7 @@ test("board_uses_stored_rows_on_start", () => {
 
 const click = (p, sel) => {
   // The pages act on mousedown: a redraw between press and release can't lose the click.
-  const f = p.out.listeners.mousedown;
+  const f = (p.el("page").listeners.mousedown) || p.out.listeners.mousedown;
   assert.ok(f, "acts on mousedown");
   f({button: 0, target: {closest: () => sel}});
 };
@@ -83,13 +87,14 @@ test("editor_seen_list_holds_still_while_counts_change", () => {
   const p = load("rows.html", {});
   p.start();
   click(p, btn("add", {i: "0"}));
+  const pb = p.el("pbody");
   p.emit("combat", casts(3, 777));
-  const html = p.out.innerHTML;
+  const html = pb.innerHTML;
   assert.ok(html.includes("Thing"));
   p.emit("combat", casts(2, 777));
-  assert.strictEqual(p.out.innerHTML, html, "a new count alone doesn't redraw the buttons");
+  assert.strictEqual(pb.innerHTML, html, "a new count alone doesn't redraw the buttons");
   p.emit("combat", casts(1, 778));
-  assert.notStrictEqual(p.out.innerHTML, html, "a new skill does");
+  assert.notStrictEqual(pb.innerHTML, html, "a new skill does");
 });
 
 test("editor_seen_add_survives_a_hung_api", async () => {
@@ -134,4 +139,44 @@ test("editor_rename_from_presets", () => {
   assert.strictEqual(p.sent.at(-1).rows[0].label, "Stability");
   assert.strictEqual(p.saved.at(-1).rows[0].label, "Stability");
   assert.ok(!p.out.innerHTML.includes('data-a="setlabel"'), "the list closes");
+});
+
+test("editor_picker_searches_and_adds_with_icons", () => {
+  const p = load("rows.html", {rows: CUSTOM});
+  p.start();
+  assert.ok(p.el("pick").hidden, "closed until + Add skill");
+  click(p, btn("add", {i: "0"}));
+  assert.strictEqual(p.el("pick").hidden, false);
+  assert.ok(p.el("q").focused, "the search box takes focus");
+  assert.strictEqual(p.el("pto").textContent, "Custom 1");
+  const q = p.el("q");
+  q.value = "veil";
+  q.listeners.input({target: q});
+  const pb = p.el("pbody").innerHTML;
+  assert.match(pb, /Veil/);
+  assert.match(pb, /render\.guildwars2\.com/, "icons");
+  // Enter adds the first match not in a row yet.
+  let prevented = false;
+  q.listeners.keydown({key: "Enter", preventDefault() { prevented = true; }});
+  assert.ok(prevented);
+  const added = p.sent.at(-1).rows[0].skills.at(-1);
+  assert.strictEqual(added.name, "Veil");
+  assert.strictEqual(added.recharge_ms, 72000, "the curated WvW recharge");
+  assert.match(p.el("pbody").innerHTML, /Added/);
+  // The rows list shows the icon too.
+  assert.match(p.out.innerHTML, /class="ic" src="https:\/\/render/);
+});
+
+test("editor_picker_browse_tabs_and_entry_add", () => {
+  const p = load("rows.html", {rows: CUSTOM});
+  p.start();
+  click(p, btn("add", {i: "0"}));
+  click(p, btn("tab", {v: "all"}));
+  click(p, btn("prof", {v: "Necromancer"}));
+  const pb = p.el("pbody").innerHTML;
+  assert.match(pb, /Well of Corruption/);
+  click(p, btn("entry", {v: "42355"}));
+  assert.strictEqual(p.sent.at(-1).rows[0].skills.at(-1).name, "Ghastly Breach");
+  click(p, btn("close"));
+  assert.ok(p.el("pick").hidden);
 });

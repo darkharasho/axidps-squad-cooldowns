@@ -14,7 +14,7 @@ window.axidps = {on(t, f) { (H[t] = H[t] || []).push(f); if (t in LAST) f(LAST[t
   ready(f) { setTimeout(() => { f({plugin: "darkharasho.squad-cooldowns", window: "w", api: 1, permissions: []}); feed(); }, 0); },
   events: ["combat", "squad", "game"], esc: s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]),
   clock: ms => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); },
-  specIcon: () => "", toast(t) { console.log("toast:", t); }, send(c, d) { console.log("send", c, JSON.stringify(d).slice(0, 80)); },
+  specIcon: (s, k) => "../../axidps/node_modules/gw2-class-icons/wiki/" + (k === "svg" ? "svg/" : "40px/") + encodeURIComponent(s) + (k === "svg" ? ".svg" : ".png"), toast(t) { console.log("toast:", t); }, send(c, d) { console.log("send", c, JSON.stringify(d).slice(0, 80)); },
   settings: {get: () => JSON.parse(JSON.stringify(SETTINGS)), set(o) { SETTINGS = o; }},
   window: {setStatus(t) { document.title = t; }}};
 const emit = (t, v) => { LAST[t] = v; (H[t] || []).forEach(f => f(v)); };

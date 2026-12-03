@@ -15,9 +15,14 @@ squad mates are seen casting. Squad mates don't need axidps.
   dot and aren't counted. A line where everyone is ready is bright; one where nobody is, dimmed.
 - **Squad Cooldowns — Rows** is a page in the hub's Options (under Plugins), with **Pop out** so
   you can edit while you watch the board. Add, remove, reorder and hide lines, pick their names,
-  and add skills:
+  and add skills with **+ Add skill**, each with its icon:
+  - **Search** every profession skill worth tracking (about 950: heals, utilities, elites, and
+    weapon and profession skills with a 15 s recharge or more) by name, elite spec or profession,
+    or by skill id. Enter adds the first match. Typing needs axidps 1.0.30 or later, with the page
+    in the hub (a popped-out page can't type); the lists below work anywhere.
   - **Seen in squad:** skills your squad mates have cast this session, most used first.
-  - **By profession:** a built-in list of big WvW cooldowns for each profession.
+  - **Common:** the big WvW cooldowns for each profession.
+  - **All skills:** everything the search covers, by profession.
 
   Change a skill's recharge with − and + (traits, or a wrong value). **Reset to defaults** puts
   back the shipped lines after a second click.
@@ -44,15 +49,16 @@ In the plugin's cog in the hub:
 
 It only displays: it never presses anything or acts for you, and it covers only your own squad.
 
-## Why it needs `combat` and `api.guildwars2.com`
+## Why it needs `combat`, `api.guildwars2.com` and `render.guildwars2.com`
 
 The board reads when your squad mates cast skills. axidps only sends those to plugins that ask for
 `combat`, shown to you as "Reads combat events involving your squad (hits, heals, boons, casts)".
 It never includes positions.
 
 The Rows page looks up a skill on `api.guildwars2.com` when you add one from "Seen in squad", to
-get its name and recharge. Nothing else goes over the network, and nothing about you or your
-squad is sent: only the skill id.
+get its name and recharge, and loads skill icons from `render.guildwars2.com`, ArenaNet's image
+server. Nothing else goes over the network, and nothing about you or your squad is sent: only the
+skill id.
 
 `squad` (basic) gives the plugin your squad, its subgroups and who is near you. `game` (basic)
 tells it whether you're in WvW. The two windows share your lines on the

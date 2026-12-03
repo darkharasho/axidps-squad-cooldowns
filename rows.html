@@ -4,6 +4,8 @@
 <script src="skills.js"></script>
 <script src="rows.js"></script>
 <script src="catalogue.js"></script>
+<script src="allskills.js"></script>
+<script src="picker.js"></script>
 <style>
   body { padding: 6px 8px 10px; box-sizing: border-box; min-width: 360px; }
   button { font: inherit; color: var(--text); background: var(--raise); border: var(--bw) solid var(--line);
@@ -18,7 +20,9 @@
   .rh { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-bottom: var(--bw) solid var(--line); }
   .rh .lab { font-weight: 600; color: var(--title); }
   .rh .sp { flex: 1; }
-  .sk { display: grid; grid-template-columns: 1fr 52px auto auto auto; gap: 4px; align-items: center; padding: 1px 6px; }
+  .sk { display: grid; grid-template-columns: 18px 1fr 52px auto auto auto; gap: 4px; align-items: center; padding: 1px 6px; }
+  .ic { width: 18px; height: 18px; border-radius: 2px; object-fit: cover; display: block; }
+  i.ic { background: var(--raise); }
   .sk .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sk .n span { color: var(--dim); }
   .sk .t { text-align: right; font-variant-numeric: tabular-nums; }
@@ -26,26 +30,49 @@
   .rf { display: flex; justify-content: flex-end; padding: 3px 4px; }
   .none { color: var(--dim); padding: 2px 6px; }
   .pick { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: var(--bw) solid var(--line); }
-  .add { padding: 4px; border-top: var(--bw) solid var(--line); }
+  .row.adding { border-color: var(--accent); }
+  /* The picker: above the rows, never redrawn as a whole (its search box keeps focus). */
+  #pick { position: sticky; top: 0; z-index: 2; background: var(--bg, #1b1f27); border: var(--bw) solid var(--accent);
+    border-radius: var(--rs); padding: 4px 6px 6px; margin-bottom: 8px; }
+  #pick[hidden] { display: none; }
+  .ph { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .ph .to { color: var(--dim); }
+  .ph .to b { color: var(--title); }
+  .ph .sp { flex: 1; }
+  #q { width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--raise);
+    border: var(--bw) solid var(--line); border-radius: var(--rs); padding: 3px 7px; margin-bottom: 4px; outline: none; }
+  #q:focus { border-color: var(--accent); }
+  .profs button { display: inline-flex; align-items: center; gap: 4px; }
+  .profs img { width: 14px; height: 14px; }
+  #pbody { max-height: 320px; overflow-y: auto; }
   .tabs { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
   .tabs .sp { flex: 1; }
   .profs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
-  .it { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 1px 2px; }
+  .it { display: grid; grid-template-columns: 18px 1fr 40px auto; gap: 6px; align-items: center; padding: 2px; border-radius: var(--rs); }
+  .it:hover { background: var(--raise); }
   .it .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .it .n span { color: var(--dim); }
+  .it .t { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   .note { color: var(--dim); font-size: 11px; padding: 3px 2px 0; }
   .foot { display: flex; gap: 6px; margin-top: 4px; }
 </style>
-<div id="out"></div>
+<div id="page">
+  <div id="pick" hidden>
+    <div class="ph"><span class="to">Add to <b id="pto"></b></span><span class="sp"></span><button class="ghost" data-a="close">Done</button></div>
+    <input id="q" type="search" maxlength="40" spellcheck="false" autocomplete="off" placeholder="Search skills, elite specs or professions">
+    <div id="pbody"></div>
+  </div>
+  <div id="out"></div>
+</div>
 <script>
   "use strict";
-  const R = window.sqcdRows;
-  const {CATALOGUE, PROFESSIONS} = window.sqcdCatalogue;
+  const R = window.sqcdRows, P = window.sqcdPicker;
   const esc = s => axidps.esc(String(s ?? ""));
+  const $ = id => document.getElementById(id);
   const seen = R.createSeen();
   const lookups = new Map();     // skill id -> Promise of the /v2/skills entry (null when it failed)
   let rows = null, me = null, seenKey = "";
-  let addFor = null, tab = "seen", prof = PROFESSIONS[0], pickFor = null, resetArmed = null, busy = false;
+  let addFor = null, tab = "seen", prof = P.PROFESSIONS[0], pickFor = null, resetArmed = null, busy = false, query = "";
 
   function save() {
     axidps.settings.set({...axidps.settings.get(), rows});
@@ -73,6 +100,7 @@
     return lookups.get(id);
   }
 
+  // A seen skill the picker doesn't know (not a profession skill): its name and recharge from the API.
   async function addSeen(i, s) {
     if (busy) return;
     busy = true;
@@ -85,41 +113,65 @@
       change(R.addSkill(rows, i, skill));
     } finally { busy = false; }
   }
+  const addEntry = e => e && change(R.addSkill(rows, addFor, {ids: e.ids, name: e.name, prof: e.prof, recharge_ms: e.recharge_ms}));
 
   const secs = ms => `${Math.round(ms / 1000)} s`;
+  const icon = url => url ? `<img class="ic" src="${esc(url)}" alt="">` : `<i class="ic"></i>`;
+  const used = () => new Set(rows.flatMap(r => r.skills.flatMap(s => s.ids)));
 
-  function addPanel(i) {
-    const used = new Set(rows.flatMap(r => r.skills.flatMap(s => s.ids)));
-    const full = rows[i].skills.length >= R.MAX_SKILLS;
-    let html = `<div class="add"><div class="tabs">` +
-      `<button data-a="tab" data-v="seen" class="${tab === "seen" ? "on" : ""}">Seen in squad</button>` +
-      `<button data-a="tab" data-v="prof" class="${tab === "prof" ? "on" : ""}">By profession</button>` +
-      `<span class="sp"></span><button class="ghost" data-a="close">Done</button></div>`;
-    if (full) html += `<p class="note">This row has ${R.MAX_SKILLS} skills, the most it can hold.</p>`;
-    if (tab === "seen") {
-      const list = seen.list(rows);
-      html += list.length ? list.slice(0, 30).map(s =>
-        `<div class="it"><span class="n">${esc(s.name || "Skill " + s.id)}<span>${s.spec ? " · " + esc(s.spec) : ""} · seen ${s.count}×</span></span>` +
-        `<button data-a="seen" data-v="${s.id}"${full ? " disabled" : ""}>Add</button></div>`).join("")
-        : `<p class="none">Nothing seen yet. Skills your squad mates cast show here.</p>`;
-      html += `<p class="note">Counts casts seen near you since this page started. A skill with no recharge in the GW2 API is added at 0 s: set it with +.</p>`;
+  // One skill the picker can add: its icon, name, where it comes from, recharge and Add.
+  function item(e, u, full, extra = "") {
+    const have = e.ids.some(id => u.has(id));
+    const from = [e.spec || e.prof, e.slot].filter(Boolean).join(" · ");
+    return `<div class="it">${icon(e.icon)}<span class="n">${esc(e.name)}<span>${from ? " · " + esc(from) : ""}${extra}</span></span>` +
+      `<span class="t">${e.recharge_ms ? secs(e.recharge_ms) : ""}</span>` +
+      `<button data-a="entry" data-v="${e.ids[0]}"${have || full ? " disabled" : ""}>${have ? "Added" : "Add"}</button></div>`;
+  }
+
+  // The picker's list (the search box above it is never redrawn, so typing keeps its focus).
+  function renderPick() {
+    const box = $("pick");
+    box.hidden = addFor === null || !rows || !rows[addFor];
+    if (box.hidden) return;
+    $("pto").textContent = R.labelOf(rows[addFor]);
+    const u = used(), full = rows[addFor].skills.length >= R.MAX_SKILLS;
+    let html = full ? `<p class="note">This row has ${R.MAX_SKILLS} skills, the most it can hold.</p>` : "";
+    if (query.trim()) {
+      const hits = P.search(query);
+      html += hits.length ? hits.map(e => item(e, u, full)).join("")
+        : `<p class="none">No skill matches “${esc(query.trim())}”.</p>`;
+      if (hits.length === P.MAX_RESULTS) html += `<p class="note">The first ${P.MAX_RESULTS} matches; type more to narrow it.</p>`;
+      else if (hits.length) html += `<p class="note">Enter adds the first one.</p>`;
     } else {
-      html += `<div class="profs">` + PROFESSIONS.map(p =>
-        `<button data-a="prof" data-v="${esc(p)}" class="${p === prof ? "on" : ""}">${esc(p)}</button>`).join("") + `</div>`;
-      html += CATALOGUE[prof].map((s, k) => {
-        const have = s.ids.some(id => used.has(id));
-        return `<div class="it"><span class="n">${esc(s.name)}<span> · ${secs(s.recharge_ms)}</span></span>` +
-          `<button data-a="cat" data-v="${k}"${have || full ? " disabled" : ""}>${have ? "Added" : "Add"}</button></div>`;
-      }).join("");
+      html += `<div class="tabs">` + [["seen", "Seen in squad"], ["common", "Common"], ["all", "All skills"]].map(([k, n]) =>
+        `<button data-a="tab" data-v="${k}" class="${tab === k ? "on" : ""}">${n}</button>`).join("") + `</div>`;
+      if (tab === "seen") {
+        const list = seen.list(rows).slice(0, 30);
+        html += list.length ? list.map(s => {
+          const e = P.find(s.id), count = ` · seen ${s.count}×`;
+          if (e) return item(e, u, full, count);
+          return `<div class="it">${icon("")}<span class="n">${esc(s.name || "Skill " + s.id)}<span>${s.spec ? " · " + esc(s.spec) : ""}${count}</span></span>` +
+            `<span class="t"></span><button data-a="seen" data-v="${s.id}"${full ? " disabled" : ""}>Add</button></div>`;
+        }).join("") : `<p class="none">Nothing seen yet. Skills your squad mates cast show here.</p>`;
+        html += `<p class="note">Casts seen near you since this page opened, most first.</p>`;
+      } else {
+        html += `<div class="profs">` + P.PROFESSIONS.map(p => {
+          const pi = axidps.specIcon ? axidps.specIcon(p, "svg") : "";
+          return `<button data-a="prof" data-v="${esc(p)}" class="${p === prof ? "on" : ""}">` +
+            (pi ? `<img src="${esc(pi)}" alt="">` : "") + `${esc(p)}</button>`;
+        }).join("") + `</div>`;
+        html += P.ofProf(prof, tab === "common").map(e => item(e, u, full)).join("");
+        if (tab === "all") html += `<p class="note">Recharge times are the GW2 API's (PvE) except the common ones (WvW); set yours with + and −.</p>`;
+      }
     }
-    return html + `</div>`;
+    $("pbody").innerHTML = html;
   }
 
   function render() {
-    const out = document.getElementById("out");
-    if (!rows) { out.innerHTML = ""; return; }
+    const out = $("out");
+    if (!rows) { out.innerHTML = ""; renderPick(); return; }
     let html = rows.map((r, i) => {
-      let h = `<div class="row${r.show ? "" : " hidden"}"><div class="rh">` +
+      let h = `<div class="row${r.show ? "" : " hidden"}${addFor === i ? " adding" : ""}"><div class="rh">` +
         `<button class="ghost lab" data-a="label" data-i="${i}">${esc(R.labelOf(r))} ▾</button><span class="sp"></span>` +
         `<button data-a="show" data-i="${i}" data-tip="${r.show ? "Showing on the board" : "Hidden from the board"}">${r.show ? "👁" : "—"}</button>` +
         `<button data-a="up" data-i="${i}"${i === 0 ? " disabled" : ""}>▲</button>` +
@@ -132,22 +184,30 @@
           `<button data-a="setlabel" data-i="${i}" data-v="">First skill's name</button></div>`;
       }
       h += r.skills.length ? r.skills.map((s, j) =>
-        `<div class="sk"><span class="n">${esc(s.name)}<span>${s.prof ? " · " + esc(s.prof) : ""}</span></span>` +
+        `<div class="sk">${icon(P.iconOf(s.ids[0]))}<span class="n">${esc(s.name)}<span>${s.prof ? " · " + esc(s.prof) : ""}</span></span>` +
         (s.recharge_ms > 0 ? `<span class="t">${secs(s.recharge_ms)}</span>` : `<span class="t zero">set a recharge</span>`) +
         `<button data-a="minus" data-i="${i}" data-j="${j}">−</button><button data-a="plus" data-i="${i}" data-j="${j}">+</button>` +
         `<button class="ghost" data-a="rmskill" data-i="${i}" data-j="${j}" data-tip="Remove this skill">✕</button></div>`).join("")
         : `<p class="none">No skills yet.</p>`;
-      h += addFor === i ? addPanel(i) : `<div class="rf"><button data-a="add" data-i="${i}">+ Add skill</button></div>`;
+      h += `<div class="rf"><button data-a="add" data-i="${i}" class="${addFor === i ? "on" : ""}">${addFor === i ? "Adding…" : "+ Add skill"}</button></div>`;
       return h + `</div>`;
     }).join("");
     html += `<div class="foot">` + (rows.length < R.MAX_ROWS ? `<button data-a="newrow">+ New row</button>` : "") +
       `<button data-a="reset" class="${resetArmed ? "warn" : ""}">${resetArmed ? "Click again to reset" : "Reset to defaults"}</button></div>`;
     out.innerHTML = html;
+    renderPick();
+  }
+
+  function openPicker(i) {
+    addFor = addFor === i ? null : i;
+    render();
+    // Straight to typing (axidps forwards keys to a focused field on a page in the hub).
+    if (addFor !== null && $("q").focus) $("q").focus();
   }
 
   // On mousedown, not click: the page redraws while you fight, and a redraw between press and
   // release would lose a click.
-  document.getElementById("out").addEventListener("mousedown", e => {
+  $("page").addEventListener("mousedown", e => {
     if (e.button !== 0) return;
     const b = e.target.closest("button");
     if (!b || b.disabled || !rows) return;
@@ -156,17 +216,17 @@
       case "label": pickFor = pickFor === i ? null : i; return render();
       case "setlabel": pickFor = null; return change(R.setLabel(rows, i, v || null)) || render();
       case "show": return change(R.toggleRow(rows, i));
-      case "up": return change(R.moveRow(rows, i, -1));
-      case "down": return change(R.moveRow(rows, i, 1));
+      case "up": addFor = null; return change(R.moveRow(rows, i, -1));
+      case "down": addFor = null; return change(R.moveRow(rows, i, 1));
       case "del": addFor = pickFor = null; return change(R.removeRow(rows, i));
       case "minus": return change(R.adjust(rows, i, j, -1000));
       case "plus": return change(R.adjust(rows, i, j, 1000));
       case "rmskill": return change(R.removeSkill(rows, i, j));
-      case "add": addFor = i; return render();
+      case "add": return openPicker(i);
       case "close": addFor = null; return render();
-      case "tab": tab = v; return render();
-      case "prof": prof = v; return render();
-      case "cat": return change(R.addSkill(rows, addFor, CATALOGUE[prof][Number(v)]));
+      case "tab": tab = v; return renderPick();
+      case "prof": prof = v; return renderPick();
+      case "entry": return addEntry(P.find(Number(v)));
       case "seen": { const s = seen.list(rows).find(x => x.id === Number(v)); if (s) addSeen(addFor, s); return; }
       case "newrow": addFor = null; return change(R.addRow(rows, null));
       case "reset":
@@ -174,6 +234,13 @@
         resetArmed = setTimeout(() => { resetArmed = null; render(); }, 4000);
         return render();
     }
+  });
+  $("q").addEventListener("input", e => { query = String(e.target.value || ""); renderPick(); });
+  $("q").addEventListener("keydown", e => {
+    if (e.key !== "Enter" || addFor === null || !rows) return;
+    e.preventDefault();
+    const u = used(), first = P.search(query).find(x => !x.ids.some(id => u.has(id)));
+    if (first) addEntry(first);
   });
 
   // The stored rows are real only once the settings event has come (they are {} at ready).
@@ -193,10 +260,10 @@
   axidps.on("squad", s => seen.squad(s));
   axidps.on("combat", b => {
     seen.push(b);
-    if (addFor === null || tab !== "seen" || busy) return;
+    if (addFor === null || tab !== "seen" || query.trim() || busy) return;
     // Drawn again only when a skill joins the list or the order changes, not for each new count.
     const key = seen.list(rows).slice(0, 30).map(x => x.id + ":" + x.name).join(",");
-    if (key !== seenKey) { seenKey = key; render(); }
+    if (key !== seenKey) { seenKey = key; renderPick(); }
   });
   axidps.ready(info => { me = info && info.plugin; });
 </script>
